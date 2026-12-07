@@ -31,7 +31,7 @@ if ! grep -Fq 'regulatory.db.p7s' package/firmware/wireless-regdb/Makefile; then
     REGDB_PATCHED=1
 fi
 make defconfig
-for package in luci-app-tyfza1-pon luci-theme-argon luci-i18n-argon-config-zh-cn; do
+for package in luci-app-tyfza1-pon luci-theme-argon luci-i18n-argon-config-zh-cn lucky luci-app-lucky; do
     grep -qx "CONFIG_PACKAGE_$package=y" .config || {
         echo "Required firmware package missing after defconfig: $package" >&2
         exit 1

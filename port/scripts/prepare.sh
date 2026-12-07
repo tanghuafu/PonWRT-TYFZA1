@@ -20,5 +20,3 @@ test "$(git -C "$TREE" rev-parse HEAD)" = "$PIN" || {
     exit 1
 }
 git -C "$TREE" show -s --format='%H %cI %s'
-git clone --depth=1 https://github.com/gdy666/luci-app-lucky.git \
-            sources/openwrt/package/luci-app-lucky
