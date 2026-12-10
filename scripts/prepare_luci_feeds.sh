@@ -31,15 +31,43 @@ if [ -e "$TREE/package/luci-theme-argon" ] && [ ! -L "$TREE/package/luci-theme-a
     exit 1
 fi
 ln -sfn "$ARGON" "$TREE/package/luci-theme-argon"
-./scripts/feeds update packages luci lucky
+./scripts/feeds update packages luci lucky vantage
 cp "$P/port/host-patches/190-ttyd-foreign-uv-loop.patch" feeds/packages/utils/ttyd/patches/
 ttyd_defaults="$P/port/host-patches/191-ttyd-package-defaults.patch"
 git -C feeds/packages apply --reverse --check "$ttyd_defaults" 2>/dev/null || git -C feeds/packages apply "$ttyd_defaults"
 sh "$P/port/scripts/apply-luci-patches.sh" "$TREE"
-printf '%s\n' "$PACKAGES" | xargs ./scripts/feeds install cgi-io luasrcdiet luci lucky luci-app-lucky
+printf '%s\n' "$PACKAGES" | xargs ./scripts/feeds install cgi-io luasrcdiet luci lucky luci-app-lucky luci-theme-vantage luci-app-vantage
+# luci-app-zerotier is absent from the pinned OpenWrt LuCI feed, so take the
+# upstream-style app from ImmortalWrt's LuCI tree and build it from package/.
+ZEROTIER_APP=luci-app-zerotier
+ZEROTIER_REPO=https://github.com/immortalwrt/luci.git
+ZEROTIER_PIN=f510ed8fb75c05df11f00b660bf8a45364b56ac6
+ZT_DIR="$TREE/package/$ZEROTIER_APP"
+if [ ! -d "$ZT_DIR" ]; then
+    ZT_SRC="$TREE/.zerotier-app-src"
+    rm -rf "$ZT_SRC"
+    git init "$ZT_SRC"
+    git -C "$ZT_SRC" remote add origin "$ZEROTIER_REPO"
+    git -C "$ZT_SRC" fetch --depth=1 origin "$ZEROTIER_PIN"
+    git -C "$ZT_SRC" checkout --detach FETCH_HEAD
+    cp -a "$ZT_SRC/applications/$ZEROTIER_APP" "$ZT_DIR"
+    rm -rf "$ZT_SRC"
+fi
+# The upstream Makefile includes ../../luci.mk, which only resolves inside the
+# LuCI feed; point it at the installed luci feed instead.
+sed -i 's#^include \.\./\.\./luci\.mk#include $(TOPDIR)/feeds/luci/luci.mk#' "$ZT_DIR/Makefile"
+grep -qx 'include $(TOPDIR)/feeds/luci/luci.mk' "$ZT_DIR/Makefile" || {
+    echo "package/$ZEROTIER_APP/Makefile does not include feeds/luci/luci.mk" >&2
+    exit 1
+}
+
 # Existing build trees retain .config; select the new default there as well.
 sed -i '/^CONFIG_PACKAGE_luci-theme-argon=/d; /^# CONFIG_PACKAGE_luci-theme-argon is not set$/d; /^CONFIG_PACKAGE_luci-i18n-argon-config-zh-cn=/d; /^# CONFIG_PACKAGE_luci-i18n-argon-config-zh-cn is not set$/d' .config
 printf '%s\n' 'CONFIG_PACKAGE_luci-theme-argon=y' 'CONFIG_PACKAGE_luci-i18n-argon-config-zh-cn=y' >> .config
+for pkg in luci-theme-vantage luci-app-vantage luci-i18n-vantage-theme-zh-cn luci-i18n-vantage-zh-cn; do
+    sed -i "/^CONFIG_PACKAGE_$pkg=/d; /^# CONFIG_PACKAGE_$pkg is not set\$/d" .config
+    printf 'CONFIG_PACKAGE_%s=y\n' "$pkg" >> .config
+done
 # Each LuCI app owns its translation catalog; base and theme catalogs do not cover it.
 sed -i '/^CONFIG_LUCI_LANG_zh_Hans=/d; /^# CONFIG_LUCI_LANG_zh_Hans is not set$/d' .config
 printf '%s\n' 'CONFIG_LUCI_LANG_zh_Hans=y' >> .config
