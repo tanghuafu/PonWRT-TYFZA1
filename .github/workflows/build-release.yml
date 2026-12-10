@@ -46,6 +46,17 @@ jobs:
       - name: Check release source
         if: ${{ !inputs.build_only }}
         run: |
+          # A manual run without an explicit tag builds the current HEAD and
+          # repoints the VERSION tag, so the release always matches this build.
+          # Pushes made with GITHUB_TOKEN do not trigger new workflow runs.
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ -z "${{ inputs.release_tag }}" ]; then
+            RELEASE_TAG="v$(tr -d '[:space:]' < VERSION)"
+            REPLACE_RELEASE=true
+            git tag -f "$RELEASE_TAG" HEAD
+            git push --force origin "refs/tags/$RELEASE_TAG"
+            echo "RELEASE_TAG=$RELEASE_TAG" >> "$GITHUB_ENV"
+            echo "REPLACE_RELEASE=true" >> "$GITHUB_ENV"
+          fi
           case "$RELEASE_TAG" in
             v*) ;;
             *) echo "::error::Release tag must start with v (for example, v0.8.0-beta)."; exit 1 ;;
@@ -89,6 +100,19 @@ jobs:
           python3 scripts/test_storage_boards.py
       - name: Obtain locked OpenWrt source
         run: sh port/scripts/prepare.sh sources/openwrt
+      - name: Add third-party LuCI packages
+        run: |
+          # Idempotent: skips repositories that are already present in the tree.
+          add_pkg() {
+            dest="sources/openwrt/$2"
+            if [ -d "$dest" ]; then
+              echo "Already present: $dest"
+            else
+              git clone --depth=1 "https://github.com/$1.git" "$dest"
+            fi
+          }
+          add_pkg gdy666/luci-app-lucky package/luci-app-lucky
+          add_pkg anothaDev/luci-theme-vantage package/luci-theme-vantage
       - name: Verify sysupgrade board identities
         run: python3 scripts/test_sysupgrade_board.py
       - name: Prepare OMCI compiler
