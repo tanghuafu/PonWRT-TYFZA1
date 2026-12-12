@@ -91,7 +91,8 @@ else: sys.exit(2)
     feed_tool.chmod(0o755)
     (tree / ".config").write_text("CONFIG_PACKAGE_luci=y\nCONFIG_PACKAGE_keep_me=y\n# CONFIG_PACKAGE_luci-theme-argon is not set\n# CONFIG_LUCI_LANG_zh_Hans is not set\n")
     for _ in range(2):
-        subprocess.run(["sh", str(project / "scripts/prepare_luci_feeds.sh"), str(tree)], check=True)
+        subprocess.run(["sh", str(project / "scripts/prepare_luci_feeds.sh"), str(tree)], check=True,
+                       env={**env, "TYFZA1_SKIP_APP_SOURCES": "1"})
     status_source = (luci / "modules/luci-mod-status/htdocs/luci-static/resources/view/status/include/10_system.js").read_text()
     assert status_source.count("var callHardwareStatus = rpc.declare") == 1
     assert "Realtek/RTL9617C（" in status_source
@@ -112,7 +113,9 @@ else: sys.exit(2)
     assert (tree / "package/luci-theme-argon/Makefile").read_text() == "# fixture package\n"
     assert subprocess.check_output(["git", "-C", str(tree / "feeds/luci-theme-argon"), "rev-parse", "HEAD"], text=True).strip() == revision
     (tree / "package/luci-theme-argon/Makefile").write_text("# user edit\n")
-    assert subprocess.run(["sh", str(project / "scripts/prepare_luci_feeds.sh"), str(tree)], capture_output=True).returncode == 1
+    assert subprocess.run(["sh", str(project / "scripts/prepare_luci_feeds.sh"), str(tree)],
+                          capture_output=True,
+                          env={**env, "TYFZA1_SKIP_APP_SOURCES": "1"}).returncode == 1
     assert (tree / "package/luci-theme-argon/Makefile").read_text() == "# user edit\n"
 
 print("Argon: pinned standalone package, safe checkout, existing build selection, first-upgrade migration, user preference retention and missing-theme retry passed")
