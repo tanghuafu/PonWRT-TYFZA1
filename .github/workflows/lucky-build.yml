@@ -1,0 +1,56 @@
+name: Build lucky firmware
+
+# 自建构建流：不动上游任何文件。
+# 每跑一次 = 拉上游最新 main + 现场打补丁 + 推到 ci-build 分支 + 触发上游那个构建流。
+# 上游更新后你不需要改任何东西，点一次 Run workflow 就行。
+
+on:
+  workflow_dispatch:
+  # 想自动巡检就把下面注释打开（每周一 02:00 北京时间）
+  # schedule:
+  #   - cron: '0 18 * * 0'
+
+permissions:
+  contents: write   # 推 ci-build 分支
+  actions: write    # 触发 build-release.yml
+
+jobs:
+  sync-and-build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Sync upstream, apply extras, push ci-build
+        run: |
+          set -eu
+          git config user.name  "lucky-build-bot"
+          git config user.email "lucky-build-bot@users.noreply.github.com"
+
+          # 补丁脚本本身在仓库里，reset 之前先挪出去，否则会被上游内容覆盖掉
+          cp apply-lucky-extra.sh "$RUNNER_TEMP/apply-lucky-extra.sh"
+
+          git remote add upstream https://github.com/LeoooChen/PonWRT-TYFZA1.git
+          git fetch upstream main            # 不用 --depth，浅仓库强推会被拒
+          git checkout -B ci-build
+          git reset --hard FETCH_HEAD        # ci-build 完全等于上游最新 main
+
+          sh "$RUNNER_TEMP/apply-lucky-extra.sh" .
+
+          git add -A
+          git commit -m "ci: upstream $(git rev-parse --short HEAD) + lucky/vantage/zerotier/openvpn/mosquitto"
+          git push --force origin ci-build
+
+      - name: Trigger upstream build workflow on ci-build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh workflow run build-release.yml \
+            --repo "$GITHUB_REPOSITORY" \
+            --ref ci-build \
+            -F build_only=true
+          sleep 10
+          gh run list --repo "$GITHUB_REPOSITORY" --workflow build-release.yml \
+            --limit 1 --json databaseId,headBranch,status,url \
+            --template '{{range .}}{{.url}}{{"\n"}}{{end}}'
