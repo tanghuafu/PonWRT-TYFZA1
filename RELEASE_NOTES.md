@@ -310,3 +310,8 @@ Mac 通过 5 GHz Wi-Fi 6（160 MHz）连接 TYFZA1。iperf3 为**单流 20 秒�
 - 改进自定义软件包选择、增量构建同步和 GitHub Actions 发布流程。
 
 PON 各模式的 OLT 互通与 Wi-Fi 兼容性待测试；持续高负载丢包待优化。各项进度与安装方法见 README。
+
+## v0.9.5-beta-lucky-r3
+
+- 基于上游 7655bfe
+- 追加：lucky、Vantage 主题+应用、openvpn-openssl、zerotier + LuCI、mosquitto-client-ssl
