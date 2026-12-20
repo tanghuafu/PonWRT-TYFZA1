@@ -1,10 +1,14 @@
 name: Build lucky firmware
 
 # 自建构建流：不动上游任何文件。
-# 每跑一次 = 拉上游最新 main + 现场打补丁 + 推 ci-build 分支 + 打一个 v* 标签。
-# 推标签会触发上游 build-release.yml 的 tag 事件，直接编译并发布成 Release，
-# 方便在 Releases 页直接下载 sysupgrade.bin。
-# 上游更新后你不需要改任何东西，点一次 Run workflow 就行。
+# 每跑一次 = 拉上游最新 main + 现场打补丁 + 补 RELEASE_NOTES 段落 + 推 ci-build + 打 v* 标签
+#            + 显式调用上游 build-release.yml（带 release_tag）编译并发布成 Release。
+#
+# 两个必须记住的坑：
+# 1) 用 GITHUB_TOKEN 推的标签不会触发别的 workflow（GitHub 防递归），所以必须 gh workflow run。
+# 2) 上游 build-release.yml 的 "Prepare release notes" 会跑 scripts/release_notes.py，
+#    它要求 RELEASE_NOTES.md 里有且只有一个 "## <tag>" 段落，没有就直接失败。
+#    所以打标签前先把段落写进去。
 
 on:
   workflow_dispatch:
@@ -14,6 +18,7 @@ on:
 
 permissions:
   contents: write   # 推 ci-build 分支和 v* 标签
+  actions: write    # gh workflow run 触发 build-release.yml
 
 jobs:
   sync-and-build:
@@ -39,24 +44,39 @@ jobs:
 
           sh "$RUNNER_TEMP/apply-lucky-extra.sh" .
 
+          # 标签必须 v 开头，且不能和已有 release 重名，所以带上运行序号
+          VERSION="$(cat VERSION 2>/dev/null || echo 0.0.0)"
+          TAG="v${VERSION}-lucky-r${GITHUB_RUN_NUMBER}"
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+          echo "release tag: $TAG"
+
+          # 补一段发布说明，否则上游 release_notes.py 找不到对应段落会直接失败
+          {
+            echo ""
+            echo "## $TAG"
+            echo ""
+            echo "- 基于上游 $(git rev-parse --short HEAD)"
+            echo "- 追加：lucky、Vantage 主题+应用、openvpn-openssl、zerotier + LuCI、mosquitto-client-ssl"
+          } >> RELEASE_NOTES.md
+
           git add -A
           git commit -m "ci: upstream $(git rev-parse --short HEAD) + lucky/vantage/zerotier/openvpn/mosquitto"
           git push --force origin ci-build
 
-          # 标签必须 v 开头，且不能和已有 release 重名，所以带上运行序号
-          VERSION="$(cat VERSION 2>/dev/null || echo 0.0.0)"
-          TAG="v${VERSION}-lucky-r${GITHUB_RUN_NUMBER}"
-          echo "release tag: $TAG"
           git tag -f "$TAG"
           git push origin "refs/tags/$TAG"
-          echo "### 已推标签 \`$TAG\`，构建完成后固件在 Releases 页" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Where to download
+      - name: Trigger upstream build and publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          echo "Releases: https://github.com/$GITHUB_REPOSITORY/releases"
+          gh workflow run build-release.yml \
+            --repo "$GITHUB_REPOSITORY" \
+            --ref "$TAG" \
+            -F release_tag="$TAG"
+          echo "### 标签 \`$TAG\`：编译完成后固件发布到 Releases" >> "$GITHUB_STEP_SUMMARY"
+          echo "Releases: https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG"
           sleep 10
           gh run list --repo "$GITHUB_REPOSITORY" --workflow build-release.yml \
             --limit 3 --json headBranch,status,url \
             --template '{{range .}}{{.headBranch}} {{.status}} {{.url}}{{"\n"}}{{end}}' || true
-        env:
-          GH_TOKEN: ${{ github.token }}
