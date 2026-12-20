@@ -1,7 +1,9 @@
 name: Build lucky firmware
 
 # 自建构建流：不动上游任何文件。
-# 每跑一次 = 拉上游最新 main + 现场打补丁 + 推到 ci-build 分支 + 触发上游那个构建流。
+# 每跑一次 = 拉上游最新 main + 现场打补丁 + 推 ci-build 分支 + 打一个 v* 标签。
+# 推标签会触发上游 build-release.yml 的 tag 事件，直接编译并发布成 Release，
+# 方便在 Releases 页直接下载 sysupgrade.bin。
 # 上游更新后你不需要改任何东西，点一次 Run workflow 就行。
 
 on:
@@ -11,8 +13,7 @@ on:
   #   - cron: '0 18 * * 0'
 
 permissions:
-  contents: write   # 推 ci-build 分支
-  actions: write    # 触发 build-release.yml
+  contents: write   # 推 ci-build 分支和 v* 标签
 
 jobs:
   sync-and-build:
@@ -22,7 +23,7 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Sync upstream, apply extras, push ci-build
+      - name: Sync upstream, apply extras, push ci-build and tag
         run: |
           set -eu
           git config user.name  "lucky-build-bot"
@@ -42,15 +43,20 @@ jobs:
           git commit -m "ci: upstream $(git rev-parse --short HEAD) + lucky/vantage/zerotier/openvpn/mosquitto"
           git push --force origin ci-build
 
-      - name: Trigger upstream build workflow on ci-build
-        env:
-          GH_TOKEN: ${{ github.token }}
+          # 标签必须 v 开头，且不能和已有 release 重名，所以带上运行序号
+          VERSION="$(cat VERSION 2>/dev/null || echo 0.0.0)"
+          TAG="v${VERSION}-lucky-r${GITHUB_RUN_NUMBER}"
+          echo "release tag: $TAG"
+          git tag -f "$TAG"
+          git push origin "refs/tags/$TAG"
+          echo "### 已推标签 \`$TAG\`，构建完成后固件在 Releases 页" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Where to download
         run: |
-          gh workflow run build-release.yml \
-            --repo "$GITHUB_REPOSITORY" \
-            --ref ci-build \
-            -F build_only=true
+          echo "Releases: https://github.com/$GITHUB_REPOSITORY/releases"
           sleep 10
           gh run list --repo "$GITHUB_REPOSITORY" --workflow build-release.yml \
-            --limit 1 --json databaseId,headBranch,status,url \
-            --template '{{range .}}{{.url}}{{"\n"}}{{end}}'
+            --limit 3 --json headBranch,status,url \
+            --template '{{range .}}{{.headBranch}} {{.status}} {{.url}}{{"\n"}}{{end}}' || true
+        env:
+          GH_TOKEN: ${{ github.token }}
