@@ -27,15 +27,20 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - name: 先查写权限（5 秒失败，别等编译完 1 小时才报 403）
+      - name: 查写权限（真写一次标签；失败只警告，不阻断编译）
         run: |
-          set -eu
-          can=$(gh api "repos/$GITHUB_REPOSITORY" --jq '.permissions.push // false')
-          if [ "$can" != "true" ]; then
-            echo "::error::这个仓库没给 Actions 写权限。Settings → Actions → General → Workflow permissions 选 Read and write permissions，保存后重跑。"
-            exit 1
+          tag="permcheck-${GITHUB_RUN_ID}"
+          ok=no
+          if gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" \
+               -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA" >/dev/null 2>&1; then
+            ok=yes
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/$tag" >/dev/null 2>&1 || true
           fi
-          echo "写权限 OK"
+          if [ "$ok" = yes ]; then
+            echo "写权限 OK（建/删标签成功）"
+          else
+            echo "::warning::建标签失败，可能没有 Actions 写权限。编译继续；如果最后发布 Release 报 403，去 Settings → Actions → General → Workflow permissions 选 Read and write permissions 并点 Save。"
+          fi
 
       - name: 取本仓库（补丁脚本在这里）
         uses: actions/checkout@v4
@@ -153,7 +158,7 @@ jobs:
             echo "直刷：sysupgrade.bin"
           } > "$RUNNER_TEMP/notes.md"
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
-            --target "$(git rev-parse HEAD)" --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md"
+            --target "$GITHUB_SHA" --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md"
           gh release upload "$TAG" \
             artifacts/release/sysupgrade.bin \
             artifacts/release/tyfza1-telnet-install.tar.gz \
