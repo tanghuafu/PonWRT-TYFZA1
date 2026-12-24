@@ -23,7 +23,19 @@ permissions:
 jobs:
   sync-and-build:
     runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
+      - name: 先查写权限（5 秒失败，别等推分支才报 403）
+        run: |
+          set -eu
+          can=$(gh api "repos/$GITHUB_REPOSITORY" --jq '.permissions.push // false')
+          if [ "$can" != "true" ]; then
+            echo "::error::这个仓库没给 Actions 写权限。Settings → Actions → General → Workflow permissions 选 Read and write permissions，保存后重跑。"
+            exit 1
+          fi
+          echo "写权限 OK"
+
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
